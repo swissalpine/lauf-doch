@@ -1188,17 +1188,17 @@ function fitnessCard(mon){
   const ticks = []; for(let i=pts.length-1;i>=0;i-=28){ const d = pts[i].d; ticks.push(`<text x="${X(i+off)}" y="${H+10}" text-anchor="${i===pts.length-1?'end':'middle'}">${esc(dmy(d))}</text>`); }
   const [cls,lbl] = formInfo(wks[wks.length-1].v);
   const young = daysUntil(fs.first) > -42;
-  return `<div class="card fit"><div class="row"><h2>Fitness und Form</h2><span class="badge ${cls}">${lbl}</span></div>
+  return `<div class="card fit"><div class="row"><div class="ht"><h2>Fitness und Form</h2><button class="info" data-action="info-fit" aria-expanded="${fitInfoOpen}" aria-label="Erklärung von Fitness und Form">i</button></div><span class="badge ${cls}">${lbl}</span></div>
     <svg viewBox="0 -2 ${W} ${H+14}" role="img" aria-label="Fitness, Ermüdung und Form der letzten 12 Wochen">${wk}
       <line class="ax" x1="0" x2="${W}" y1="${base}" y2="${base}"/><line class="ax" x1="0" x2="${W}" y1="${fy}" y2="${fy}"/>
       <path class="atl" d="${line('atl')}"/><path class="ctl" d="${line('ctl')}"/>${bars}${ticks.join('')}</svg>
-    <div class="leg"><span><i></i>Fitness</span><span><i class="a"></i>Ermüdung</span><span><i class="f"></i>Form je Woche in % der Fitness (Linien: +20, −10, −30 %)</span></div>
+    <div class="leg"><span><i></i>Fitness</span><span><i class="a"></i>Ermüdung</span><span><i class="f"></i>Form</span></div>
     <div class="wsum3">
       <div class="metric"><span class="v">${Math.round(last.ctl)}</span><span class="k">Fitness</span></div>
       <div class="metric"><span class="v">${Math.round(last.atl)}</span><span class="k">Ermüdung</span></div>
       <div class="metric"><span class="v">${last.form>0?'+':''}${Math.round(last.form)}</span><span class="k">Form<small>Woche: ${wks[wks.length-1].v>0?'+':''}${Math.round(wks[wks.length-1].v)} % der Fitness</small></span></div>
     </div>
-    <p class="note" style="margin-top:8px">Aus dem Relative Effort aller Aktivitäten: Fitness = Schnitt über 42 Tage, Ermüdung = über 7 Tage, Form = Fitness − Ermüdung.${young?' Noch wenig Verlauf: Die Werte werden nach etwa sechs Wochen Daten verlässlich.':''}</p></div>`;
+    ${young?'<p class="note" style="margin-top:8px">Noch wenig Verlauf: Die Werte werden nach etwa sechs Wochen Daten verlässlich.</p>':''}${fitInfoOpen?FITGLOSS:''}</div>`;
 }
 function weekStats(mon){
   const sun = addDays(mon,6), end = sun<today()?sun:today();
@@ -2770,12 +2770,19 @@ document.addEventListener('keydown', e => { if(e.key==='Enter' && e.target && e.
 const GLOSSAR = `<dl class="gloss">
   <div><dt>RE · Relative Effort</dt><dd>Stravas Trainingslast-Wert pro Einheit, berechnet aus der Zeit in den Herzfrequenz-Zonen. Höhere Zonen zählen überproportional, deshalb sind Laufen und Rad vergleichbar. Die Balken zeigen die Wochensumme.</dd></div>
   <div><dt>Verhältnis 7 / 28 Tage</dt><dd>Relative Effort der letzten 7 Tage geteilt durch den Wochenschnitt der letzten 28 Tage. Unter 0,8 niedrig (Entlastung), 0,8–1,3 im Rahmen, 1,3–1,5 erhöht, darüber hoch. Nach einer Pause fällt der Wert schnell hoch aus, weil der 28-Tage-Schnitt noch niedrig ist.</dd></div>
-  <div><dt>Fitness, Ermüdung, Form</dt><dd>Gleitende Schnitte des Relative Effort aller Aktivitäten: Fitness über 42 Tage, Ermüdung über 7 Tage. Form = Fitness − Ermüdung: positiv heißt frisch, negativ heißt belastet.</dd></div>
   <div><dt>Lauf-Effizienz</dt><dd>Meter pro Minute je Herzschlag. Höher heißt gleiches Tempo bei niedrigerem Puls. Auf Trails schwankt der Wert mit den Höhenmetern.</dd></div>
   <div><dt>Entkopplung</dt><dd>Vergleicht Tempo pro Herzschlag in der ersten und zweiten Hälfte des Hauptteils – Ein- und Auslaufen (erste und letzte Runde der Uhr, sonst erster Kilometer) zählen nicht, Gehpausen auch nicht. Unter 5 % trägt die Grundlage die Dauer, 5–10 % spürbare Ermüdung, über 10 % war die Einheit für die aktuelle Form zu lang oder zu intensiv.</dd></div>
   <div><dt>IF · Intensity Factor</dt><dd>Durchschnittliche Wattleistung geteilt durch deine FTP. Unter 0,75 locker, 0,75–0,85 zügig, 0,85–0,95 Tempo bis Schwelle, um 1,0 Schwelle.</dd></div>
   <div><dt>TSS · Training Stress Score</dt><dd>Stunden × IF² × 100. Eine Stunde genau an der FTP ergibt 100.</dd></div>
 </dl>`;
+const FITGLOSS = `<dl class="gloss">
+  <div><dt>Fitness</dt><dd>Gleitender Schnitt des Relative Effort aller Aktivitäten über 42 Tage. Steigt mit regelmäßigem Training langsam an und fällt in Pausen langsam ab.</dd></div>
+  <div><dt>Ermüdung</dt><dd>Derselbe Schnitt über 7 Tage. Reagiert schnell auf einzelne Einheiten und Pausen.</dd></div>
+  <div><dt>Form</dt><dd>Fitness − Ermüdung. Positiv heißt erholt, negativ heißt belastet. Die Balken zeigen den Wochenschnitt in Prozent der Fitness, damit Wochen mit unterschiedlicher Fitness vergleichbar sind.</dd></div>
+  <div><dt>Einordnung</dt><dd>Über +20 % frisch: gut vor Schlüsseleinheiten oder einem Wettkampf, über mehrere Wochen aber Fitnessverlust. +20 bis −10 % ausgeglichen. −10 bis −30 % im Aufbau: der übliche Bereich für Trainingswochen. Unter −30 % stark belastet: auf Dauer erhöhtes Risiko für Überlastung. Die gestrichelten Linien markieren diese Grenzen.</dd></div>
+  <div><dt>Datengrundlage</dt><dd>Die Werte werden nach etwa sechs Wochen Daten verlässlich. Einheiten ohne Relative Effort (ohne Herzfrequenz) zählen nicht mit.</dd></div>
+</dl>`;
+let fitInfoOpen = false;
 function lastWeekOffset(){
   const last = acts().map(a=>a.date).filter(d=>d<=today()).sort().pop();
   return last ? Math.round((parseYmd(mondayOf(today()))-parseYmd(mondayOf(last)))/(7*86400000)) : 0;
@@ -2870,7 +2877,7 @@ function renderHistory(){
     </div><div class="wsum">${metrics.map(([k,v])=>`<div class="metric"><span class="v">${esc(v)}</span><span class="k">${esc(k)}</span></div>`).join('')}</div></div>
     ${(() => { const st=weekStats(mon), pv=weekStats(addDays(mon,-7)); const [cls,lbl]=acwrInfo(st.acwr);
       const efd = st.ef && pv.ef ? (st.ef-pv.ef)/pv.ef*100 : null;
-      return `<div class="card"><div class="row"><div class="ht"><h2>Trainingslast und Form</h2><button class="info" data-action="info" aria-expanded="${infoOpen}" aria-label="Erklärung der Kennzahlen">i</button></div><span class="badge ${cls}">Trainingslast ${lbl}</span></div>
+      return `<div class="card"><div class="row"><div class="ht"><h2>Trainingslast</h2><button class="info" data-action="info" aria-expanded="${infoOpen}" aria-label="Erklärung der Kennzahlen">i</button></div><span class="badge ${cls}">Trainingslast ${lbl}</span></div>
         ${loadChart(mon)}
         <div class="wsum3">
           <div class="metric"><span class="v">${st.re}</span><span class="k">Relative Effort</span></div>
@@ -4074,6 +4081,7 @@ document.addEventListener('click', async e => {
   else if(a==='rm-complaint'){ confirmRm=Number(b.dataset.i); render(); }
   else if(a==='rm-no'){ confirmRm=null; render(); }
   else if(a==='info'){ infoOpen=!infoOpen; render(); }
+  else if(a==='info-fit'){ fitInfoOpen=!fitInfoOpen; render(); }
   else if(a==='week-last'){ weekOffset=lastWeekOffset(); render(); }
   else if(a==='week-next'){ weekOffset=Math.max(0,weekOffset-1); render(); }
   else if(a==='week-summary'){
