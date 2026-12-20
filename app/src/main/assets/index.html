@@ -505,7 +505,8 @@ body.typing nav.tabs{display:none}
 .fit .wk{fill:var(--accent-soft)}
 .fit .ctl{fill:none;stroke:var(--accent);stroke-width:2.6;stroke-linejoin:round}
 .fit .atl{fill:none;stroke:var(--muted);stroke-width:1.6;stroke-dasharray:4 3;stroke-linejoin:round}
-.fit .fpos{fill:var(--ok);opacity:.55}.fit .fneg{fill:var(--warn);opacity:.55}
+.fit .fok{fill:var(--ok);opacity:.6}.fit .fneu{fill:var(--muted);opacity:.35}.fit .fwarn{fill:var(--warn);opacity:.6}.fit .fcrit{fill:var(--crit);opacity:.6}.fit text.fv{font-size:8.5px}
+.fit .gl{stroke:var(--line);stroke-width:1;stroke-dasharray:2 3}
 .fit text{font-size:10px;fill:var(--muted);font-family:inherit}
 .fit .leg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:6px 0 10px}
 .fit .leg i{display:inline-block;width:16px;height:0;border-top:2.6px solid var(--accent);vertical-align:middle;margin-right:5px}
@@ -1165,34 +1166,39 @@ function fitnessSeries(end){
   for(let d=first; d<=end; d=addDays(d,1)){ const form = ctl-atl, r = daily[d]||0; ctl += (r-ctl)/42; atl += (r-atl)/7; pts.push({d, ctl, atl, form}); }
   return {pts, first};
 }
-function formInfo(f, ctl){
-  const x = ctl ? f/ctl*100 : 0;
-  if(x > 10) return ['ok','frisch']; if(x >= -10) return ['','ausgeglichen']; if(x >= -30) return ['warn','im Aufbau']; return ['crit','stark belastet'];
+/* Einordnung der Form in % der Fitness (Grenzen wie bei TrainingPeaks/intervals.icu üblich) */
+function formInfo(x){
+  if(x > 20) return ['ok','frisch']; if(x >= -10) return ['','ausgeglichen']; if(x >= -30) return ['warn','im Aufbau']; return ['crit','stark belastet'];
 }
 function fitnessCard(mon){
   const sun = addDays(mon,6), end = sun<today()?sun:today(), fs = fitnessSeries(end);
   if(!fs || fs.pts.length < 14) return '';
   const N = 84, pts = fs.pts.slice(-N), last = pts[pts.length-1];
-  const W = 320, H = 118, top = 6, base = 84, fh = 22, X = i => Math.round((i/(N-1))*W*10)/10, off = N-pts.length;
+  const W = 320, top = 6, base = 84, st = base+12, fh = 44, H = st+fh+14, X = i => Math.round((i/(N-1))*W*10)/10, off = N-pts.length;
   const max = Math.max(10, ...pts.map(p=>Math.max(p.ctl,p.atl)))*1.08, Y = v => Math.round((base-(v/max)*(base-top))*10)/10;
   const line = k => pts.map((p,i)=>`${i?'L':'M'}${X(i+off)} ${Y(p[k])}`).join('');
-  const fmax = Math.max(5, ...pts.map(p=>Math.abs(p.form))), fy = base+12+fh/2;
-  const bars = pts.map((p,i)=>{ const h = Math.max(.5, Math.abs(p.form)/fmax*fh/2); return `<rect class="${p.form>=0?'fpos':'fneg'}" x="${X(i+off)-1.2}" y="${p.form>=0?fy-h:fy}" width="2.4" height="${h}"/>`; }).join('');
+  // Form je Woche in % der Fitness (Wochenschnitt glättet Tagesschwankungen), feste Skala ±60 %; Hilfslinien an den Grenzen der Einordnung
+  const FM = 60, FY = v => Math.round((st + (FM - Math.max(-FM, Math.min(FM, v)))/(2*FM)*fh)*10)/10, fy = FY(0);
+  const wks = []; pts.forEach((p,i)=>{ const m = mondayOf(p.d), w = wks[wks.length-1]; if(!w || w.m!==m) wks.push({m, i0:i, i1:i, f:0, c:0}); const x = wks[wks.length-1]; x.i1 = i; x.f += p.form; x.c += p.ctl; });
+  wks.forEach(w => w.v = w.c ? w.f/w.c*100 : 0);
+  const bars = [20,-10,-30].map(v=>`<line class="gl" x1="0" x2="${W}" y1="${FY(v)}" y2="${FY(v)}"/>`).join('') + wks.map(w=>{ const y = FY(w.v), h = Math.max(.8, Math.abs(y-fy)), x0 = X(w.i0+off)+2, bw = Math.max(2, X(w.i1+off)-X(w.i0+off)-4);
+      return `<rect class="${({ok:'fok',warn:'fwarn',crit:'fcrit'})[formInfo(w.v)[0]]||'fneu'}" x="${x0}" y="${w.v>=0?fy-h:fy}" width="${bw}" height="${h}" rx="1.5"/>`
+        + (bw>=14 ? `<text class="fv" x="${x0+bw/2}" y="${w.v>=0?fy-h-2.5:fy+h+8.5}" text-anchor="middle">${w.v>0?'+':''}${Math.round(w.v)}</text>` : ''); }).join('');
   const wi = pts.findIndex(p=>p.d>=mon), wk = wi<0 ? '' : `<rect class="wk" x="${X(wi+off)-1.5}" y="${top-4}" width="${X(pts.length-1+off)-X(wi+off)+3}" height="${H-top+2}" rx="3"/>`;
   const ticks = []; for(let i=pts.length-1;i>=0;i-=28){ const d = pts[i].d; ticks.push(`<text x="${X(i+off)}" y="${H+10}" text-anchor="${i===pts.length-1?'end':'middle'}">${esc(dmy(d))}</text>`); }
-  const [cls,lbl] = formInfo(last.form, last.ctl);
+  const [cls,lbl] = formInfo(wks[wks.length-1].v);
   const young = daysUntil(fs.first) > -42;
   return `<div class="card fit"><div class="row"><h2>Fitness und Form</h2><span class="badge ${cls}">${lbl}</span></div>
     <svg viewBox="0 -2 ${W} ${H+14}" role="img" aria-label="Fitness, Ermüdung und Form der letzten 12 Wochen">${wk}
       <line class="ax" x1="0" x2="${W}" y1="${base}" y2="${base}"/><line class="ax" x1="0" x2="${W}" y1="${fy}" y2="${fy}"/>
       <path class="atl" d="${line('atl')}"/><path class="ctl" d="${line('ctl')}"/>${bars}${ticks.join('')}</svg>
-    <div class="leg"><span><i></i>Fitness</span><span><i class="a"></i>Ermüdung</span><span><i class="f"></i>Form</span></div>
+    <div class="leg"><span><i></i>Fitness</span><span><i class="a"></i>Ermüdung</span><span><i class="f"></i>Form je Woche in % der Fitness (Linien: +20, −10, −30 %)</span></div>
     <div class="wsum3">
       <div class="metric"><span class="v">${Math.round(last.ctl)}</span><span class="k">Fitness</span></div>
       <div class="metric"><span class="v">${Math.round(last.atl)}</span><span class="k">Ermüdung</span></div>
-      <div class="metric"><span class="v">${last.form>0?'+':''}${Math.round(last.form)}</span><span class="k">Form</span></div>
+      <div class="metric"><span class="v">${last.form>0?'+':''}${Math.round(last.form)}</span><span class="k">Form<small>Woche: ${wks[wks.length-1].v>0?'+':''}${Math.round(wks[wks.length-1].v)} % der Fitness</small></span></div>
     </div>
-    <p class="note" style="margin-top:8px">Aus dem Relative Effort aller Aktivitäten: Fitness = Schnitt über 42 Tage, Ermüdung = über 7 Tage, Form = Fitness − Ermüdung. Eigene Berechnung, an die Fitness-Punktzahl in Strava angeglichen; kleine Abweichungen sind möglich.${young?' Noch wenig Verlauf: Die Werte werden nach etwa sechs Wochen Daten verlässlich.':''}</p></div>`;
+    <p class="note" style="margin-top:8px">Aus dem Relative Effort aller Aktivitäten: Fitness = Schnitt über 42 Tage, Ermüdung = über 7 Tage, Form = Fitness − Ermüdung.${young?' Noch wenig Verlauf: Die Werte werden nach etwa sechs Wochen Daten verlässlich.':''}</p></div>`;
 }
 function weekStats(mon){
   const sun = addDays(mon,6), end = sun<today()?sun:today();
@@ -2764,7 +2770,7 @@ document.addEventListener('keydown', e => { if(e.key==='Enter' && e.target && e.
 const GLOSSAR = `<dl class="gloss">
   <div><dt>RE · Relative Effort</dt><dd>Stravas Trainingslast-Wert pro Einheit, berechnet aus der Zeit in den Herzfrequenz-Zonen. Höhere Zonen zählen überproportional, deshalb sind Laufen und Rad vergleichbar. Die Balken zeigen die Wochensumme.</dd></div>
   <div><dt>Verhältnis 7 / 28 Tage</dt><dd>Relative Effort der letzten 7 Tage geteilt durch den Wochenschnitt der letzten 28 Tage. Unter 0,8 niedrig (Entlastung), 0,8–1,3 im Rahmen, 1,3–1,5 erhöht, darüber hoch. Nach einer Pause fällt der Wert schnell hoch aus, weil der 28-Tage-Schnitt noch niedrig ist.</dd></div>
-  <div><dt>Fitness, Ermüdung, Form</dt><dd>Gleitende Schnitte des Relative Effort aller Aktivitäten: Fitness über 42 Tage, Ermüdung über 7 Tage. Form = Fitness − Ermüdung: positiv heißt frisch, negativ heißt belastet. Eigene Berechnung, an die Fitness-Punktzahl in Strava angeglichen.</dd></div>
+  <div><dt>Fitness, Ermüdung, Form</dt><dd>Gleitende Schnitte des Relative Effort aller Aktivitäten: Fitness über 42 Tage, Ermüdung über 7 Tage. Form = Fitness − Ermüdung: positiv heißt frisch, negativ heißt belastet.</dd></div>
   <div><dt>Lauf-Effizienz</dt><dd>Meter pro Minute je Herzschlag. Höher heißt gleiches Tempo bei niedrigerem Puls. Auf Trails schwankt der Wert mit den Höhenmetern.</dd></div>
   <div><dt>Entkopplung</dt><dd>Vergleicht Tempo pro Herzschlag in der ersten und zweiten Hälfte des Hauptteils – Ein- und Auslaufen (erste und letzte Runde der Uhr, sonst erster Kilometer) zählen nicht, Gehpausen auch nicht. Unter 5 % trägt die Grundlage die Dauer, 5–10 % spürbare Ermüdung, über 10 % war die Einheit für die aktuelle Form zu lang oder zu intensiv.</dd></div>
   <div><dt>IF · Intensity Factor</dt><dd>Durchschnittliche Wattleistung geteilt durch deine FTP. Unter 0,75 locker, 0,75–0,85 zügig, 0,85–0,95 Tempo bis Schwelle, um 1,0 Schwelle.</dd></div>
@@ -3458,7 +3464,7 @@ ${care ? `- Schmerz an der betroffenen Stelle bis 2/10 während der Belastung un
 - Ändern sich Ziel, Trainingstage, Sportarten, ${care?'Beschwerden, ':''}Leistungsstand oder Ausstattung (im Dialog oder in den Einstellungen), lieferst du im selben Schritt einen angepassten Plan und erklärst die Änderung kurz in der Begründung; bei allen außer der Ausstattung auch den Gesamtplan (siehe "macro").
 - Leistungsaussagen: Eine Einschätzung behandelt ${care?'neben den Beschwerden ':''}Trainingslast und Trainingswirkung. Stütze dich auf die gelieferten Kennzahlen und nenne Zahlen sparsam:
   · Trainingslast (nicht mit der RPE verwechseln): Relative Effort der Einheit und Verhältnis 7/28 Tage (unter 0,8 Entlastung, 0,8–1,3 im Rahmen, 1,3–1,5 erhöht, darüber hoch).${care?' Bei Beschwerden gilt ein hohes Verhältnis zusätzlich als Risiko für die betroffene Stelle.':''}
-  · Fitness, Ermüdung, Form (WOCHENWERTE, Stand Wochenende): gleitende Schnitte des Relative Effort über 42 und 7 Tage, Form = Fitness − Ermüdung, auf Stravas Fitness-Skala. Form deutlich positiv: frisch (gut vor Schlüsseleinheiten oder Wettkampf, über Wochen aber Fitnessverlust); deutlich negativ (unter etwa −30 % der Fitness): stark belastet. Nutze sie für den Trend über Wochen, nicht für einzelne Einheiten.
+  · Fitness, Ermüdung, Form (WOCHENWERTE, Stand Wochenende): gleitende Schnitte des Relative Effort über 42 und 7 Tage, Form = Fitness − Ermüdung, auf Stravas Fitness-Skala. Form in % der Fitness: über +20 % frisch (gut vor Schlüsseleinheiten oder Wettkampf, über Wochen aber Fitnessverlust), −10 bis +20 % ausgeglichen, −10 bis −30 % im Aufbau, unter −30 % stark belastet. Nutze sie für den Trend über Wochen, nicht für einzelne Einheiten.
   · Trainingseffekt: HF-Zonen und Zeitanteile (Z1 Regeneration, Z2 Grundlage, Z3 aerob intensiv, Z4 Schwelle, Z5 VO2max). Benenne, welcher Reiz gesetzt wurde und ob er zum Ziel der Einheit passt.
   · Effizienz (Meter/Minute je Herzschlag) und Entkopplung Pace:HF, berechnet nur im Hauptteil ohne Ein- und Auslaufen (unter 5 % stabile Grundlage, 5–10 % Ermüdung, darüber deutlich). Auf Trails mit Höhenmetern und Steigung pro Split vorsichtig interpretieren.
   · Rad: IF und TSS bezogen auf die FTP. Mit Leistungsmesser bewertest du die Intensität nach Leistung (%FTP, Leistungszonen Z1–Z7: Z1 bis 55 %, Z2 56–75 %, Z3 76–90 %, Z4 91–105 %, Z5 106–120 %, Z6 121–150 %, Z7 darüber), nicht nach HF: Die HF steigt in Intervallen bis etwa 5 Minuten verzögert und bleibt niedriger. HF nur ergänzend (Anstieg bei gleicher Leistung).
