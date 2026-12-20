@@ -870,7 +870,7 @@ function focusText(pr){ const sp = sportsOf(pr), fo = focusOf(pr), rest = sp.fil
   if(sp.length===1) return 'Nur '+SP_LABEL(sp[0])+'.';
   if(!fo.length || !rest.length) return 'Alle Sportarten gleichwertig: '+sp.map(SP_LABEL).join(', ')+'.';
   return 'Schwerpunkt: '+fo.map(SP_LABEL).join(', ')+' · ergänzend: '+rest.map(SP_LABEL).join(', ')+'.'; }
-const SPORT = {run:'Laufen', ride:'Rad', strength:'Kraft', walk:'Gehen/Wandern', swim:'Schwimmen', mountain:'Bergsteigen', other:'Sonstiges', rest:'Ruhe'};
+const SPORT = {run:'Laufen', ride:'Rad', strength:'Kraft', walk:'Gehen/Wandern', swim:'Schwimmen', mountain:'Bergsteigen', ski:'Ski', other:'Sonstiges', rest:'Ruhe'};
 // Piktogramme 24x24, weiß (currentColor). Kopf = gefüllter Kreis, Glieder = runde Linien.
 const IH = (x,y,r=2.9) => `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor" stroke="none"/>`;
 const IL = (d,w=3.2) => `<path d="${d}" stroke-width="${w}"/>`;
@@ -928,6 +928,7 @@ function iconKey(sp, h){
   if(sp==='walk') return /snowshoe|schneeschuh/i.test(h) ? 'snowshoe' : 'walk';
   if(sp==='mountain') return /climb|kletter/i.test(h) ? 'climb' : 'mountain';
   if(sp==='swim') return 'swim';
+  if(sp==='ski') return /nordic|roller|langlauf/i.test(h) ? 'xc' : /backcountry|skitour/i.test(h) ? 'skitour' : 'ski';
   if(/alpineski|ski alpin|abfahrt/i.test(h)) return 'ski';
   if(/nordicski|langlauf/i.test(h)) return 'xc';
   if(/backcountry|skitour/i.test(h)) return 'skitour';
@@ -985,13 +986,42 @@ const today = () => ymd(new Date());
 const fmtDay = s => { const d=parseYmd(s); return WD[d.getDay()]+' '+d.getDate()+'.'+(d.getMonth()+1)+'.'; };
 const fmtNum = (n,dig=1) => Number(n).toLocaleString('de-DE',{minimumFractionDigits:dig,maximumFractionDigits:dig});
 const fmtDur = sec => { sec=Math.round(sec||0); const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), s=sec%60; return h? h+':'+pad(m)+':'+pad(s) : m+':'+pad(s); };
+/* Ski alpin und Snowboard: Lift statt Anstieg – Abfahrten, Tiefenmeter, Abfahrtsdistanz und -zeit aus dem Höhenprofil */
+const skiDown = a => a && a.sport==='ski' && /alpine|snowboard/i.test(a.type||'');
+function skiStats(t, alt, dist){
+  const n = Math.min(t.length, alt.length, dist.length), H = 5;
+  if(n < 20) return null;
+  // Wendepunkte mit 5 m Hysterese (glättet Rauschen im Höhensignal)
+  const piv = [0]; let dir = 0, ext = 0;
+  for(let i=1;i<n;i++){
+    if(dir===0){ if(alt[i]-alt[0]>=H){ dir=1; ext=i; } else if(alt[0]-alt[i]>=H){ dir=-1; ext=i; } }
+    else if(dir===1){ if(alt[i]>alt[ext]) ext=i; else if(alt[ext]-alt[i]>=H){ piv.push(ext); dir=-1; ext=i; } }
+    else { if(alt[i]<alt[ext]) ext=i; else if(alt[i]-alt[ext]>=H){ piv.push(ext); dir=1; ext=i; } }
+  }
+  if(ext!==piv[piv.length-1]) piv.push(ext);
+  if(piv[piv.length-1]!==n-1) piv.push(n-1);
+  // Abfahrt = abwärts laufende Abschnitte; Liftfahrt (ab 100 m Anstieg) trennt zwei Abfahrten
+  let runs = 0, drop = 0, desc = 0, d = 0, s = 0;
+  for(let k=0;k<piv.length-1;k++){
+    const a = piv[k], b = piv[k+1], dh = alt[b]-alt[a];
+    if(dh < 0){ desc -= dh; drop -= dh; d += dist[b]-dist[a]; s += t[b]-t[a]; }
+    else if(dh >= 100){ if(drop >= 100) runs++; drop = 0; }
+  }
+  if(drop >= 100) runs++;
+  return {runs, descM:Math.round(desc), distKm:Math.round(d/10)/100, s:Math.round(s)};
+}
+function skiFacts(a){
+  const k = a.ski;
+  if(!k) return [fmtNum(a.distKm,1)+' km', fmtDur(a.movingS)+' h'];
+  return [k.runs+(k.runs===1?' Abfahrt':' Abfahrten'), '↓ '+fmtNum(k.descM,0)+' hm', fmtNum(k.distKm,1)+' km', fmtDur(k.s).replace(/:\d\d$/,'')+' h'];
+}
 const fmtPace = (km,sec) => { if(!km) return '–'; let t=Math.round(sec/km); return Math.floor(t/60)+':'+pad(t%60); };
 /* Schwimmen: Distanz in Metern, Pace je 100 m */
 const fmtM = km => fmtNum(Math.round((km||0)*1000),0)+' m';
 const fmtSwim = (km,sec) => fmtPace((km||0)*10, sec);
 const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s||''));
-function sportOf(t){ t=String(t||''); if(/Run/i.test(t)) return 'run'; if(/Ride|Cycl|Bike/i.test(t)) return 'ride'; if(/Weight|Strength|Workout|Crossfit|Yoga|Pilates/i.test(t)) return 'strength'; if(/Swim/i.test(t)) return 'swim'; if(/Climb|Mountaineer|Alpin/i.test(t)) return 'mountain'; if(/Walk|Hike/i.test(t)) return 'walk'; return 'other'; }
-function normSport(s){ s=String(s||'').toLowerCase(); return SPORT[s]? s : (/lauf|run/.test(s)?'run':/rad|rolle|ride|bike/.test(s)?'ride':/kraft|strength/.test(s)?'strength':/schwimm|swim/.test(s)?'swim':/berg|kletter|climb|mountain/.test(s)?'mountain':/geh|wander|walk|hike/.test(s)?'walk':/ruhe|rest|pause/.test(s)?'rest':'other'); }
+function sportOf(t){ t=String(t||''); if(/Run/i.test(t)) return 'run'; if(/Ride|Cycl|Bike/i.test(t)) return 'ride'; if(/Weight|Strength|Workout|Crossfit|Yoga|Pilates/i.test(t)) return 'strength'; if(/Swim/i.test(t)) return 'swim'; if(/Ski|Snowboard/i.test(t)) return 'ski'; if(/Climb|Mountaineer|Alpin/i.test(t)) return 'mountain'; if(/Walk|Hike/i.test(t)) return 'walk'; return 'other'; }
+function normSport(s){ s=String(s||'').toLowerCase(); return SPORT[s]? s : (/lauf|run/.test(s)?'run':/rad|rolle|ride|bike/.test(s)?'ride':/kraft|strength/.test(s)?'strength':/schwimm|swim/.test(s)?'swim':/\bski|ski\b|snowboard|langlauf|skitour/.test(s)?'ski':/berg|kletter|climb|mountain/.test(s)?'mountain':/geh|wander|walk|hike/.test(s)?'walk':/ruhe|rest|pause/.test(s)?'rest':'other'); }
 /* Planungszeitraum: heute bis einschließlich Sonntag der nächsten Woche */
 const planEnd = () => addDays(mondayOf(today()), 13);
 const planDays = () => daysUntil(planEnd()) + 1;
@@ -1694,7 +1724,7 @@ function doneCompact(a, planned, extra){
   const f = fb(a.id), as = assess(a.id), rp = rpeOf(a);
   const run = a.sport==='run'||a.sport==='walk';
   const facts = !a.distKm ? (a.movingS ? (a.workout ? fmtDur(a.movingS) : Math.round(a.movingS/60)+' min') : '')
-    : (a.sport==='swim' ? [fmtM(a.distKm), fmtSwim(a.distKm,a.movingS)+' /100 m'] : [fmtNum(a.distKm,1)+' km', run?fmtPace(a.distKm,a.movingS)+' /km':fmtNum(a.distKm/(a.movingS/3600||1),1)+' km/h', Math.round(a.elev||0)+' hm']).join(' · ');
+    : (skiDown(a) ? skiFacts(a) : a.sport==='swim' ? [fmtM(a.distKm), fmtSwim(a.distKm,a.movingS)+' /100 m'] : [fmtNum(a.distKm,1)+' km', run?fmtPace(a.distKm,a.movingS)+' /km':fmtNum(a.distKm/(a.movingS/3600||1),1)+' km/h', Math.round(a.elev||0)+' hm']).join(' · ');
   const r = analyze(a); let pl = '';
   if(r){
     const parts = [];
@@ -1749,7 +1779,11 @@ function doneCardFull(a, planned, extra){
   const f = fb(a.id), as = assess(a.id);
   const run = a.sport==='run' || a.sport==='walk';
   // Ohne Strecke (Kraft, Gymnastik …): nur Dauer, Puls und Relative Effort
-  const m = !a.distKm ? [['Dauer', fmtDur(a.movingS)], ['Ø HF', a.perf && a.perf.hr ? Math.round(a.perf.hr)+' bpm' : '–'], ['Relative Effort', a.re ?? '–']].filter(x => x[0]==='Dauer' || x[1]!=='–') : a.sport==='swim' ? [
+  const m = !a.distKm ? [['Dauer', fmtDur(a.movingS)], ['Ø HF', a.perf && a.perf.hr ? Math.round(a.perf.hr)+' bpm' : '–'], ['Relative Effort', a.re ?? '–']].filter(x => x[0]==='Dauer' || x[1]!=='–') : skiDown(a) ? [
+    ['Abfahrten', a.ski ? a.ski.runs : '–'], ['Tiefenmeter', a.ski ? fmtNum(a.ski.descM,0)+' m' : '–'],
+    ['Abfahrtsdistanz', a.ski ? fmtNum(a.ski.distKm,1)+' km' : fmtNum(a.distKm,1)+' km'], ['Abfahrtszeit', a.ski ? fmtDur(a.ski.s) : '–'],
+    ['Ø HF', a.perf && a.perf.hr ? Math.round(a.perf.hr)+' bpm' : '–'], ['Relative Effort', a.re ?? '–']
+  ] : a.sport==='swim' ? [
     ['Distanz', fmtM(a.distKm)],
     ['Bewegungszeit', fmtDur(a.movingS)],
     ['Pace /100 m', fmtSwim(a.distKm,a.movingS)],
@@ -2564,7 +2598,7 @@ function weekHead(d){
     else { const done = acts().filter(a=>a.date===day);
       active().filter(s=>s.date===day && normSport(s.sport)!=='rest').forEach(s=>{ const sp=normSport(s.sport); const a=done.find(x=>x.sport===sp); add(sp, a ? a.distKm : s.distanceKm); }); }
   }
-  const order = ['run','ride','strength','walk','swim','mountain','other'];
+  const order = ['run','ride','strength','walk','swim','ski','mountain','other'];
   const parts = order.filter(sp=>tally[sp]).map(sp => sp==='run' ? `${tally.run.n} ${tally.run.n===1?'Lauf':'Läufe'} · ${fmtNum(tally.run.km,1)} km` : `${SPORT[sp]} ${tally[sp].n}×`);
   return `<div class="wkhead"><b>KW ${isoWeek(mon)}</b><span>${parts.join(' · ') || 'keine Einheiten'}</span></div>`;
 }
@@ -2735,7 +2769,7 @@ function renderHistory(){
       const f = fb(a.id), as = assess(a.id);
       const run = a.sport==='run'||a.sport==='walk';
       const facts = !a.distKm ? Math.round(a.movingS/60)+' min'
-        : (a.sport==='swim' ? [fmtM(a.distKm), fmtSwim(a.distKm,a.movingS)+' /100 m'] : [fmtNum(a.distKm,1)+' km', run?fmtPace(a.distKm,a.movingS)+' /km':fmtNum(a.distKm/(a.movingS/3600||1),1)+' km/h', Math.round(a.elev||0)+' hm']).join(' · ');
+        : (skiDown(a) ? skiFacts(a) : a.sport==='swim' ? [fmtM(a.distKm), fmtSwim(a.distKm,a.movingS)+' /100 m'] : [fmtNum(a.distKm,1)+' km', run?fmtPace(a.distKm,a.movingS)+' /km':fmtNum(a.distKm/(a.movingS/3600||1),1)+' km/h', Math.round(a.elev||0)+' hm']).join(' · ');
       const chips = [];
       if(f && f.painDuring!=null) chips.push(`<span class="chip ${painClass(f.painDuring)}">Schmerz ${f.painDuring}${f.painAfter!=null?' / '+f.painAfter:''}</span>`);
       else if(f && f.painAfter!=null) chips.push(`<span class="chip ${painClass(f.painAfter)}">danach ${f.painAfter}/10</span>`);
@@ -3283,6 +3317,14 @@ async function syncStrava(){
       try{ await fetchStreams(wantSt[i].id); persistDec(wantSt[i]); }
       catch(err){ if(['needs_reauth','server_not_connected','not_in_manifest','consent_required'].includes(err&&err.code)) break; }
     }
+    // Ski alpin und Snowboard: Abfahrten und Tiefenmeter aus dem Höhenprofil (einmalig je Aktivität)
+    const wantSki = log.activities.filter(a=>skiDown(a) && !a.ski && daysUntil(a.date)>=-60).slice(0,5);
+    for(let i=0;i<wantSki.length;i++){
+      syncMsg = {text:`Skidaten ${i+1} von ${wantSki.length} …`}; render();
+      try{ const st = (await mcp.callTool(SERVER,'get_activity_streams',{activity_id:wantSki[i].id, streams:['time','altitude','distance'], resolution:1000},{cache:false})).payload || {};
+        if(st.altitude && st.time && st.distance){ const k = skiStats(st.time, st.altitude, st.distance); if(k) wantSki[i].ski = k; } }
+      catch(err){ if(['needs_reauth','server_not_connected','not_in_manifest','consent_required'].includes(err&&err.code)) break; }
+    }
     // in den aktuellen Stand übernehmen (Rückmeldungen/Fazits können sich währenddessen geändert haben)
     const cur = S.log || {};
     S.log = Object.assign({}, cur, {activities: log.activities, feedback: Object.assign({}, cur.feedback||{}, log.feedback), zones: log.zones || cur.zones, lastSync: log.lastSync});
@@ -3330,7 +3372,7 @@ function buildContext(){
         return r.laps.map((l,i)=>{ const nz = st && rg[i] ? streamAvg(st,'w',rg[i].from,rg[i].to,true) : null;
           return `R${l.n} ${Math.floor(l.s/60)}:${String(l.s%60).padStart(2,'0')} ${l.w}W${nz && nz-l.w>=5?` (ohne Stopp ${Math.round(nz)}W)`:''} ${l.pct}%FTP Z${l.z} HF${l.hr?Math.round(l.hr):'–'}`; }).join(' | '); })() : undefined,
       geplant: (()=>{ const ps = sessions().find(x=>x.date===a.date && normSport(x.sport)===a.sport && !x.cancelled); return ps ? ps.title+': '+(ps.steps||[]).map(st=>[st.label,st.detail,st.watt,st.hr,st.pace].filter(Boolean).join(' ')).join(' / ') : undefined; })()} : undefined;
-    return {id:a.id, datum:a.date, sport:a.sport, name:a.name, selbstEingetragen: isManual(a) && !a.workout || undefined, inAppAufgezeichnet: isManual(a) && !!a.workout || undefined, kraftProtokoll: a.workout ? a.desc : undefined, km:a.distKm, minuten:Math.round(a.movingS/60), pace:a.sport==='run'?fmtPace(a.distKm,a.movingS):undefined, hm:a.elev, relativeEffort:a.re,
+    return {id:a.id, datum:a.date, sport:a.sport, name:a.name, selbstEingetragen: isManual(a) && !a.workout || undefined, inAppAufgezeichnet: isManual(a) && !!a.workout || undefined, kraftProtokoll: a.workout ? a.desc : undefined, km:a.distKm, minuten:Math.round(a.movingS/60), pace:a.sport==='run'?fmtPace(a.distKm,a.movingS):undefined, hm:skiDown(a)?undefined:a.elev, art:a.sport==='ski'?a.type:undefined, ski:skiDown(a)&&a.ski?{abfahrten:a.ski.runs, tiefenmeter:a.ski.descM, abfahrtKm:a.ski.distKm, abfahrtMin:Math.round(a.ski.s/60)}:undefined, relativeEffort:a.re,
       belastung7zu28:L.acwr!=null?Math.round(L.acwr*100)/100:undefined, leistung, rueckmeldung:f||undefined, belastungStrava: a.perf&&a.perf.rpe!=null ? a.perf.rpe : undefined, einschaetzung:as?(a.date>=addDays(t,-14) ? as.text : (as.short||as.text)):undefined};
   });
   const wochen = []; for(let i=5;i>=0;i--){ const m=addDays(mondayOf(t),-7*i), st=weekStats(m); wochen.push({woche:m, laufKm:Math.round(st.km*10)/10, relativeEffort:st.re, belastung7zu28:st.acwr!=null?Math.round(st.acwr*100)/100:null, laufEffizienz:st.ef?Math.round(st.ef*1000)/1000:null, kraftEinheiten:acts().filter(a=>a.sport==='strength'&&a.date>=m&&a.date<=addDays(m,6)).length, radMinuten:Math.round(acts().filter(a=>a.sport==='ride'&&a.date>=m&&a.date<=addDays(m,6)).reduce((x,a)=>x+(a.movingS||0),0)/60)}); }
@@ -3344,6 +3386,7 @@ Regeln:
 - Antworte auf Deutsch, direkt, knapp und fachlich präzise. Formatierung sparsam: kurze Absätze, bei Bedarf Aufzählungen mit „- “ und **fett** für Stichwörter; keine Überschriften, Tabellen oder Links. Keine Diagnosen; bei neu auftretenden, anhaltenden oder zunehmenden Schmerzen zur ärztlichen oder physiotherapeutischen Abklärung raten.
 - Infekte und Krankheit: Eine ärztliche Freigabe verlangst du nicht. Leichte Infekte ohne Fieber (Erkältung, abklingende Atemwegsbeschwerden): stufenweise wieder einsteigen, erst sehr locker und kurz, dann normale Grundlage, Intensität erst nach zwei bis drei beschwerdefreien Tagen. Mit Fieber kein Training; danach ein bis zwei fieberfreie Tage abwarten und ebenso stufenweise einsteigen. Magen-Darm-Infekt: wieder einsteigen, sobald ${nm} normal isst und trinkt, anfangs kurz und locker. Maßstab für den Wiedereinstieg ist der Stand vor der Erkrankung (Wochenumfang und längster Lauf der letzten Wochen davor), nicht die Krankheitswoche: Nach einer Pause bis etwa zwei Wochen und ohne Beschwerden plane in der ersten Woche 70–80 % des vorherigen Wochenumfangs und des letzten langen Laufs, ab der zweiten Woche wieder den bisherigen Plan, wenn die erste Woche gut lief. Nach längerer Pause entsprechend länger. Richte dich dabei nach Morgen-Check und Rückmeldungen. Zur ärztlichen Abklärung rätst du nur bei Warnzeichen: Brustschmerz, Herzstolpern oder ungewöhnliche Erschöpfung bei Belastung nach einem Infekt, Atemnot in Ruhe, Fieber länger als drei Tage, Beschwerden länger als etwa zehn Tage oder wenn gewohnte Medikamente (z. B. Asthmaspray) nicht wie üblich helfen.
 - Klare Vorgaben von ${nm} haben Vorrang: Nennt ${nm} konkret eine Distanz, Dauer, Einheit oder den Einstieg in den bisherigen Plan, setze das um. Bedenken nennst du in höchstens einem Satz, ohne die Vorgabe abzuschwächen. Abweichen darfst du nur bei Warnzeichen (siehe Infekte)${care?' oder Schmerzen über der akzeptablen Grenze':''}; dann sagst du klar, warum.
+- Skifahren (sport "ski", art AlpineSki/Snowboard mit Abfahrten und Tiefenmetern; Skitour, Langlauf): Werte es als Zusatzbelastung. Ski alpin und Snowboard bedeuten viel exzentrische Arbeit der Oberschenkel; ein langer Skitag ermüdet die Beine auch bei niedriger Herzfrequenz und niedrigem Relative Effort. Berücksichtige das bei Trainingslast und Folgetag (am Tag danach eher locker statt intensiv oder lang)${care?'. Einen Bezug zu den Beschwerden stellst du nur her, wenn die eingetragenen Beschwerden dadurch belastet werden':''}. Skitour und Langlauf zählen zusätzlich als Ausdauertraining.
 - Krafteinheiten sollen sich steigern: Wurde eine Übung in den letzten zwei bis drei Einheiten vollständig absolviert (alle Sätze laut Protokoll)${care?' und schmerzfrei ausgeführt (Schmerz während und danach höchstens 1/10, keine Verschlechterung im Morgen-Check)':''}, plane die nächste Stufe: mehr Wiederholungen oder Haltezeit, ein zusätzlicher Satz, langsamere exzentrische Phase oder eine schwierigere Variante derselben Funktion (z. B. beidbeinig → einbeinig, höhere Stufe, mehr Widerstand). Gewichte, Bänder und andere Geräte nur, wenn sie unter AUSSTATTUNG FÜR KRAFT stehen. Pro Übung nur eine Stellschraube auf einmal. Sind Sätze abgebrochen worden${care?' oder traten Schmerzen auf':''}, halte die Stufe oder nimm sie zurück.
 ${care ? `- Schmerz an der betroffenen Stelle bis 2/10 während der Belastung und am Folgetag abgeklungen gilt als akzeptabel: Das Training kann so weitergehen (Folgetag: siehe MORGEN-CHECKS); für das Steigern von Kraftübungen gilt die strengere Grenze oben. Darüber oder bei unklaren Signalen: nicht steigern, Umfang reduzieren oder Ersatztraining mit weniger Belastung für die betroffene Stelle einplanen.
 - Steigerung höchstens 10–15 % pro Woche (gilt für den normalen Aufbau, nicht für den Wiedereinstieg nach Krankheit oder Pause, siehe oben), geplante Entlastungswochen einhalten, für die Beschwerden kritische Belastungen (z. B. bergab bei Kniebeschwerden) anfangs entschärfen.`
