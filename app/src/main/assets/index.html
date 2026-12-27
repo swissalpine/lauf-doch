@@ -2669,7 +2669,7 @@ function renderPlan(){
   for(let i=0;i<nDays;i++){
     const d = addDays(start,i), past = d < t;
     const ss = sessions().filter(s=>s.date===d);
-    const dn = byTime(acts().filter(a=>a.date===d && a.sport!=='walk'));
+    const dn = byTime(acts().filter(a=>a.date===d));
     // Absolvierte Aktivitäten den geplanten Einheiten zuordnen (gleiche Sportart), Rest als zusätzliche Aktivität
     const matchA = matchActs(ss.filter(s=>!s.cancelled), dn), usedA = new Set([...matchA.values()].map(a=>a.id));
     const doneFacts = a => [a.distKm ? fmtNum(a.distKm,1)+' km' : '', a.movingS ? Math.round(a.movingS/60)+' min' : ''].filter(Boolean).join(' · ');
